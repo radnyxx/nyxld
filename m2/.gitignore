@@ -1,0 +1,4 @@
+/nyxld
+/tests/test_parse
+/tests/test_loader
+*.o
