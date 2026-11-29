@@ -101,6 +101,7 @@ make check-readelf
 make check        # everything
 ```
 
-dumb ways to fry... the fuck out of your brain <3
+`dumb ways to fry... the fuck out of your brain <3`
 
+---
 MIT
