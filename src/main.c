@@ -23,13 +23,17 @@ static const char usage_text[] =
 	"nyxld " NYXLD_VERSION " - a user-space ELF loader\n"
 	"\n"
 	"usage:\n"
-	"  nyxld run   [-v] [--copy] [--] <file> [args...]   load and execute a static, fixed-address program\n"
+	"  nyxld run   [-v] [--copy] [--relocate] [--base ADDR] [--] <file> [args...]\n"
+	"                                   load and execute a static program (fixed-address or PIE)\n"
 	"  nyxld dump  [--strict] <file>    print the ELF header, program headers and dynamic section\n"
 	"  nyxld check [--strict] <file>    validate that nyxld could load <file> (exit 0 = yes)\n"
 	"  nyxld version\n"
 	"\n"
 	"  -v, --verbose   (run) log every mapping, copy, protection change and the initial stack\n"
 	"  --copy          (run) copy segments from the validated in-memory image instead of mmap-ing the file\n"
+	"  --relocate      (run, PIE) apply RELATIVE/RELR relocations and RELRO here, for programs that expect the\n"
+	"                  loader to do it. Static PIEs (glibc -static-pie) relocate themselves: do NOT use it on those\n"
+	"  --base ADDR     (run, PIE) load at exactly ADDR instead of a random address (reproducible runs)\n"
 	"  --strict        (dump, check) treat warnings as errors (exit 2)\n"
 	"\n"
 	"exit codes: for `run`, the program's own status. Otherwise 0 ok, 1 unreadable/malformed file or\n"
@@ -113,6 +117,21 @@ static int cmd_run(int argc, char **argv)
 			opts.verbose = true;
 		else if (!strcmp(argv[i], "--copy"))
 			opts.copy = true;
+		else if (!strcmp(argv[i], "--relocate"))
+			opts.relocate = true;
+		else if (!strcmp(argv[i], "--base")) {
+			char *end;
+			if (++i >= argc) {
+				fprintf(stderr, "nyxld: --base needs an address\n");
+				return 64;
+			}
+			errno = 0;
+			opts.base = strtoull(argv[i], &end, 0);
+			if (errno || *end || opts.base == 0) {
+				fprintf(stderr, "nyxld: bad --base value '%s'\n", argv[i]);
+				return 64;
+			}
+		}
 		else {
 			fprintf(stderr, "nyxld: unknown option '%s'\n\n", argv[i]);
 			return usage();

@@ -27,6 +27,11 @@ FREESTANDING="-static -no-pie -nostdlib -fno-pic -fno-stack-protector -fno-async
 for p in t_hello t_exit t_args t_mem t_rand; do
 	gcc $FREESTANDING -o "$T/$p" "tests/progs/$p.c" || { echo "cannot build tests/progs/$p.c"; exit 1; }
 done
+PIEFLAGS="-fPIE -pie -nostdlib -fno-stack-protector -fno-asynchronous-unwind-tables -O1 -Wl,--no-dynamic-linker -Wl,--build-id=none"
+HAVE_PIE=1; HAVE_RELR=1; HAVE_SYM=1; HAVE_SPIE=1
+gcc $PIEFLAGS -o "$T/p_rela" tests/progs/p_reloc.c 2>/dev/null || HAVE_PIE=0
+{ gcc $PIEFLAGS -Wl,-z,pack-relative-relocs -o "$T/p_relr" tests/progs/p_reloc.c 2>/dev/null && readelf -d "$T/p_relr" 2>/dev/null | grep -q '(RELR)'; } || HAVE_RELR=0
+gcc -shared -fPIC -nostdlib -fno-stack-protector -O1 -Wl,-e,_start -o "$T/p_sym.so" tests/progs/p_sym.c 2>/dev/null || HAVE_SYM=0
 python3 tests/gen_elf.py "$T/elf" || { echo "cannot generate crafted ELF files"; exit 1; }
 
 # stdout + exit status of a run, stderr dropped (a signal death shows up as status 128+N)
@@ -42,6 +47,25 @@ same_stdin() { # same_stdin NAME TEXT PROG ARGS...
 	name=$1; text=$2; prog=$3; shift 3
 	{ a=$(printf '%s' "$text" | native "$prog" "$@"); b=$(printf '%s' "$text" | mine "$prog" "$@"); } 2>/dev/null
 	if [ "$a" = "$b" ]; then ok "$name"; else bad "$name" "kernel: $a" "nyxld:  $b"; fi
+}
+same_flags() { # same_flags NAME "NYXLD FLAGS" PROG ARGS...  - like same, with extra nyxld flags
+	name=$1; flags=$2; prog=$3; shift 3
+	{ a=$(native "$prog" "$@" </dev/null); b=$( ( $TMO "$NYXLD" run $EXTRA $flags "$prog" "$@" ) 2>/dev/null </dev/null; echo "status=$?" ); } 2>/dev/null
+	if [ "$a" = "$b" ]; then ok "$name"; else bad "$name" "kernel: $a" "nyxld:  $b"; fi
+}
+expect_out() { # expect_out NAME "NYXLD FLAGS" WANT_STDOUT WANT_STATUS PROG ARGS...
+	name=$1; flags=$2; want=$3; wst=$4; prog=$5; shift 5
+	{ got=$( ( $TMO "$NYXLD" run $EXTRA $flags "$prog" "$@" ) 2>/dev/null </dev/null ); st=$?; } 2>/dev/null
+	if [ "$got" = "$want" ] && [ "$st" = "$wst" ]; then ok "$name"; else bad "$name" "want status $wst, got $st" "want: $want" "got:  $got"; fi
+}
+rejects_flags() { # rejects_flags NAME WANT_STATUS NEEDLE "NYXLD FLAGS" FILE
+	name=$1; want=$2; needle=$3; flags=$4; f=$5
+	msg=$( $TMO "$NYXLD" run $EXTRA $flags "$f" 2>&1 >/dev/null )
+	st=$?
+	case "$msg" in
+	*"$needle"*) [ "$st" = "$want" ] && ok "$name" || bad "$name" "want exit $want, got $st" ;;
+	*) bad "$name" "message did not contain '$needle'" "got: $msg" ;;
+	esac
 }
 status_is() { # status_is NAME WANT FILE
 	name=$1; want=$2; f=$3
@@ -90,10 +114,51 @@ status_is "congruent R+X segment (mmap path)" 7 "$T/elf/exit7.elf"
 status_is "non-congruent offset (copy path)" 9 "$T/elf/exit9_copy.elf"
 status_is "bss: rest of the last file page reads as zero" 0 "$T/elf/bss_tail.elf"
 status_is "bss: anonymous pages read as zero" 0 "$T/elf/bss_anon.elf"
+status_is "minimal crafted PIE runs at a random bias" 0 "$T/elf/pie.elf"
+same "crafted PIE: kernel and nyxld agree" "$T/elf/pie.elf"
 same "bss_tail: kernel and nyxld agree" "$T/elf/bss_tail.elf"
 
+echo "== position-independent programs =="
+if gcc -O1 -static-pie -o "$T/g_hello_pie" tests/progs/g_hello.c 2>/dev/null; then
+	same_stdin "static-pie glibc (relocates itself): stdio, malloc, vDSO, stdin" "some input
+" "$T/g_hello_pie" alpha "beta gamma"
+	same_flags "static-pie glibc at a fixed --base" "--base 0x200000000000" "$T/g_hello_pie" x y
+	log=$( $TMO "$NYXLD" run -v --base 0x200000000000 $EXTRA "$T/g_hello_pie" 2>&1 >/dev/null </dev/null )
+	case "$log" in *"load bias 0x200000000000"*) ok "--base is honoured (log shows the bias)" ;; *) bad "--base is honoured" "$log" ;; esac
+	if gcc -O1 -static-pie -pthread -o "$T/g_threads_pie" tests/progs/g_threads.c 2>/dev/null; then
+		same "static-pie glibc: threads and thread-local storage" "$T/g_threads_pie"
+	fi
+else
+	echo "skip static-pie glibc (toolchain cannot build it)"
+fi
+
+if [ $HAVE_PIE = 1 ]; then
+	WANT="alpha beta gamma
+one->two->three
+ro-one ro-two
+fn pointer called"
+	same "unrelocated PIE: kernel and nyxld crash alike" "$T/p_rela"
+	expect_out "--relocate: RELA relocations (pointers, list, fn pointer, RELRO table)" "--relocate" "$WANT" 0 "$T/p_rela"
+	expect_out "--relocate at a fixed base" "--relocate --base 0x200000000000" "$WANT" 0 "$T/p_rela"
+	expect_out "--relocate: RELRO is enforced (writing the table faults)" "--relocate" "" 139 "$T/p_rela" relro-write
+	if [ $HAVE_RELR = 1 ]; then
+		expect_out "--relocate: packed RELR relocations" "--relocate" "$WANT" 0 "$T/p_relr"
+		expect_out "--relocate: RELR + RELRO enforced" "--relocate" "" 139 "$T/p_relr" relro-write
+	else
+		echo "skip RELR tests (linker lacks -z pack-relative-relocs)"
+	fi
+	rejects_flags "--relocate refuses to run ET_EXEC" 1 "only applies to position-independent" "--relocate" "$T/t_hello"
+	rejects_flags "--base refuses a fixed-address program" 1 "only applies to position-independent" "--base 0x200000000000" "$T/t_hello"
+	rejects_flags "--base must be aligned" 1 "not aligned" "--relocate --base 0x200000000800" "$T/p_rela"
+else
+	echo "skip freestanding PIE tests (toolchain cannot build them)"
+fi
+[ $HAVE_SYM = 1 ] && rejects_flags "symbolic relocations are refused, not skipped" 1 "milestone M4" "--relocate" "$T/p_sym.so"
+if gcc -O1 -o "$T/g_dyn" tests/progs/g_hello.c 2>/dev/null; then
+	rejects "dynamic PIE (has an interpreter) is refused (needs M4)" 2 "M4" "$T/g_dyn"
+fi
+
 echo "== refusals =="
-rejects "PIE is refused (needs M3)" 2 "M3" "$T/elf/pie.elf"
 rejects "dynamic executable is refused (needs M4)" 2 "M4" "$T/elf/interp.elf"
 rejects "segments sharing a page are refused" 1 "share a memory page" "$T/elf/shared_page.elf"
 rejects "segment above user address space is refused" 1 "user address space" "$T/elf/outside_va.elf"

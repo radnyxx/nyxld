@@ -55,7 +55,7 @@ def main(outdir):
         body = ehdr(ET_EXEC, 0x600000 + code_off, 1) + phdr(PT_LOAD, R | W | X, 0, 0x600000, filesz, 0x3000, 0x1000)
         write(outdir, name, body + code + b"A" * 0x400)
 
-    # 5. a PIE (ET_DYN): not supported until M3
+    # 5. a minimal PIE (ET_DYN, no relocations needed): loads at a random bias and exits 0
     code = exit_code(0)
     body = ehdr(ET_DYN, code_off, 1) + phdr(PT_LOAD, R | X, 0, 0, code_off + len(code), code_off + len(code), 0x1000)
     write(outdir, "pie.elf", body + code)

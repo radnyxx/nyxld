@@ -4,9 +4,9 @@ WARN    := -std=c11 -Wall -Wextra -Wpedantic -Wshadow -Wformat=2 -Wstrict-protot
 DEFS    := -D_POSIX_C_SOURCE=200809L
 INC     := -Iinclude -Isrc
 LIB_SRC := src/elf_parse.c src/elf_dump.c
-RUN_SRC := src/stack.c src/loader.c src/entry_x86_64.S
+RUN_SRC := src/stack.c src/loader.c src/reloc.c src/entry_x86_64.S
 
-HDRS    := src/elf_parse.h src/loader.h src/stack.h include/elf_defs.h
+HDRS    := src/elf_parse.h src/loader.h src/reloc.h src/stack.h include/elf_defs.h
 
 nyxld: src/main.c $(LIB_SRC) $(RUN_SRC) $(HDRS)
 	$(CC) $(CFLAGS) $(WARN) $(DEFS) $(INC) -o $@ src/main.c $(LIB_SRC) $(RUN_SRC)
@@ -19,10 +19,14 @@ tests/test_parse: tests/test_parse.c $(LIB_SRC) $(HDRS)
 tests/test_loader: tests/test_loader.c $(LIB_SRC) $(RUN_SRC) $(HDRS)
 	$(CC) $(SAN) $(WARN) -Wno-missing-field-initializers $(DEFS) $(INC) -o $@ tests/test_loader.c $(LIB_SRC) $(RUN_SRC)
 
+tests/test_reloc: tests/test_reloc.c $(LIB_SRC) $(RUN_SRC) $(HDRS)
+	$(CC) $(SAN) $(WARN) -Wno-missing-field-initializers $(DEFS) $(INC) -o $@ tests/test_reloc.c $(LIB_SRC) $(RUN_SRC)
+
 .PHONY: test test-run check-readelf check clean
-test: tests/test_parse tests/test_loader
+test: tests/test_parse tests/test_loader tests/test_reloc
 	./tests/test_parse
 	./tests/test_loader
+	./tests/test_reloc
 
 # Run real programs under nyxld and compare with the kernel's loader, in both load modes.
 test-run: nyxld
@@ -36,4 +40,4 @@ check-readelf: nyxld
 check: test test-run check-readelf
 
 clean:
-	rm -f nyxld tests/test_parse tests/test_loader
+	rm -f nyxld tests/test_parse tests/test_loader tests/test_reloc

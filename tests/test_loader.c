@@ -265,13 +265,20 @@ static void test_phdr_and_runnable(void)
 	CHECK(!loader_phdr_vaddr(&img, &va));
 	elf_free(&img);
 
-	/* policy: ET_DYN -> M3, interpreter -> M4 */
+	/* policy: a PIE without an interpreter is runnable, but its lowest segment must be at address 0 */
 	ph[1] = (Elf64_Phdr){PT_LOAD, PF_R | PF_X, 0, 0, 0, 0x1000, 0x1000, 0x1000};
 	put_hdr(b, ET_DYN, 0x200, &ph[1], 1);
 	CHECK(parse_ok(b, sizeof b, &img) == ELF_OK);
-	CHECK(loader_check_runnable(&img, err, sizeof err) != ELF_OK && strstr(err, "M3"));
+	CHECK(loader_check_runnable(&img, err, sizeof err) == ELF_OK);
 	elf_free(&img);
 
+	ph[1] = (Elf64_Phdr){PT_LOAD, PF_R | PF_X, 0, 0x400000, 0x400000, 0x1000, 0x1000, 0x1000};
+	put_hdr(b, ET_DYN, 0x400200, &ph[1], 1);
+	CHECK(parse_ok(b, sizeof b, &img) == ELF_OK);
+	CHECK(loader_check_runnable(&img, err, sizeof err) != ELF_OK && strstr(err, "address 0"));
+	elf_free(&img);
+
+	/* policy: anything with an interpreter is M4 */
 	ph[0] = (Elf64_Phdr){PT_LOAD, PF_R | PF_X, 0, 0x400000, 0x400000, 0x1000, 0x1000, 0x1000};
 	ph[1] = (Elf64_Phdr){PT_INTERP, PF_R, 0x200, 0x400200, 0x400200, 28, 28, 1};
 	strcpy((char *)b + 0x200, "/lib64/ld-linux-x86-64.so.2");
@@ -389,7 +396,7 @@ static void test_map(bool copy)
 		check_perm(BASE + 0x9000, "rw-p");
 		*(volatile uint8_t *)(uintptr_t)(BASE + 0x9fff) = 1; /* writable to the last byte */
 
-		loader_unmap(&img);
+		loader_unmap(&img, &ld);
 		CHECK(perms_at(BASE, probe) == NULL && perms_at(BASE + 0x4000, probe) == NULL &&
 		      perms_at(BASE + 0x8000, probe) == NULL);
 	}
@@ -462,7 +469,7 @@ static void test_map_errors_and_phdr_copy(void)
 	CHECK(memcmp((void *)(uintptr_t)ld.phdr, img.ph, sizeof ph[0]) == 0);
 	check_perm(ld.phdr, "r--p");
 	munmap((void *)(uintptr_t)ld.phdr, sizeof ph[0]);
-	loader_unmap(&img);
+	loader_unmap(&img, &ld);
 	elf_free(&img);
 }
 
