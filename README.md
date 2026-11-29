@@ -4,13 +4,15 @@
 process stack, and jumps to the entry point *without* the kernel's ELF loader or `ld.so`. It is built in small
 milestones, and every milestone is tested against the real tools.
 
-| milestone | what | status |
-|---|---|---|
-| **M1** | Parse and validate ELF64 files, `readelf`-style dump | done |
-| **M2** | Run static, fixed-address programs: `mmap` the segments, build argc/argv/envp/auxv, jump in (asm stub) | done |
-| **M3** | Position-independent programs: choose a load bias, apply `RELATIVE` and `RELR` relocations, enforce RELRO | done |
-| M4 | Dynamic linking: own `.so` files, `DT_NEEDED`, symbol hash lookup, `GLOB_DAT`/`JUMP_SLOT`, init arrays | next |
-| M5 | Trace mode: print every mapping, relocation and symbol lookup | |
+M1	Reads and checks ELF64 headers/tables safely, and prints details like readelf (nyxld dump).
+M2	Runs static, fixed-address programs (no external .so files, compiled for a fixed memory address): 
+    maps PT_LOAD segments, builds the stack, and jumps to the entry point.
+M3	Adds PIE (Position-Independent Executable) support: picks a load bias (an offset added to addresses 
+    so the program can live anywhere in memory), handles RELATIVE and packed RELR relocations when --relocate 
+    is passed, and locks down RELRO (making certain pointer tables read-only after setup).
+M4	Dynamic linking (loading .so shared libraries, following DT_NEEDED, looking up symbols via hash tables, 
+    filling GLOB_DAT / JUMP_SLOT entries, running init functions).
+M5	Trace mode: logs every mapping, relocation, and symbol lookup as it happens.
 
 ## Build and use
 
@@ -39,8 +41,8 @@ enter: jumping to 0x401000
 hello from nyxld
 ```
 
-It runs real programs, not only toys: statically linked glibc binaries (stdio, `malloc`, `qsort`, the vDSO
-`clock_gettime`, threads and thread-local storage) behave exactly as they do under the kernel loader.
+statically linked glibc binaries (stdio, `malloc`, `qsort`, the vDSO
+`clock_gettime`, threads and thread-local storage) behave exactly as they do under the kernel loader. [hell yea]
 
 | flag | meaning |
 |---|---|
@@ -144,21 +146,5 @@ make check        # everything
   expected output with it.
 - The tests themselves are mutation-checked: deliberately breaking the loader (no tail zeroing, `MAP_FIXED`
   instead of `MAP_FIXED_NOREPLACE`, a misaligned stack, a wrong auxv entry, ...) makes the suite fail.
-
-## Limits (for now)
-
-- **x86-64, little-endian, ELF64, no interpreter.** Dynamic linking is M4. `--relocate` handles `RELATIVE` and
-  `RELR` only; a PIE's lowest segment must be at address 0 (always true for linker output).
-- The random bias comes from the kernel's `mmap` placement, not the exact range the kernel uses for PIE executables.
-- Segments that share a memory page are refused (rare with modern linkers).
-- **Not an exact `execve`:** nyxld's own mappings stay in the address space; a program linked at an address that
-  collides with them fails cleanly instead of loading. The program break (`brk`) continues from nyxld's own heap, so
-  a program placed *above* it could collide with heap growth. `/proc/self/exe` points at nyxld. Signal dispositions,
-  rlimits and the FS base register are inherited. rseq is not set up for the program.
-- **`mmap` vs `--copy`:** the file is validated from a copy in memory, then `mmap`ed. Unlike the kernel, a
-  user-space loader cannot stop another process modifying the file in between. `--copy` loads exactly the bytes
-  that were validated. It also works from filesystems mounted `noexec`, where `mmap(PROT_EXEC)` is refused.
-
-## License
 
 MIT
