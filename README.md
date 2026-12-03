@@ -1,7 +1,5 @@
 # nyxld
 
-### What This Project Actually Is
-
 Normally, when you run a program on Linux (like `./hello`), the **Linux kernel** reads the program file, sets up memory for it, builds its starting stack, and hands control to it. For dynamically linked programs, a helper library called `ld.so` also wires up shared libraries (`.so` files).
 
 **`nyxld`** is a mini replacement for that startup machinery, written in **C** in **user space** (as a normal program, not inside the kernel). You run `./nyxld run ./hello`, and `nyxld` itself reads `./hello`, carves out memory, sets up the fake starting environment, and jumps into `./hello` so it runs.
