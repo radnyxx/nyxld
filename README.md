@@ -1,22 +1,22 @@
 # nyxld (shit's still in progress cause im an intp 3w4 haha --pls tell me this is a valid reason)
 
-Normally, when you run a program on Linux (like `./hello`), the **Linux kernel** reads the program file, sets up memory for it, builds its starting stack, and hands control to it. For dynamically linked programs, a helper library called `ld.so` also wires up shared libraries (`.so` files).
+normally, when you run a program on linux (like `./hello`), the linux kernel reads the program file, sets up memory for it, builds its starting stack, and hands control to it(u're sudo remember?) for dynamically linked programs, a helper library called `ld.so` also wires up shared libraries (`.so` files). --ts is basically helping you execute all your progs
 
-**`nyxld`** is a mini replacement for that startup machinery, written in **C** in **user space** (as a normal program, not inside the kernel). You run `./nyxld run ./hello`, and `nyxld` itself reads `./hello`, carves out memory, sets up the fake starting environment, and jumps into `./hello` so it runs.
+nyx(suffix of rad) is basically a replacement for that startup machinery, written in C in user space (as a normal program, not inside the kernel). You run `./nyxld run ./hello`, and my pretty nyx itself reads your `./hello`, carves out memory, sets up the fake starting environment, and jumps into `./hello` so it runs...
 
 ---
 
 ### Key Commands and Flags
 
-* `make` / `make check`: Compiles `nyxld` and runs unit tests (with AddressSanitizer/UBSan to catch memory bugs), integration tests comparing output against Linux's normal loader, and `readelf` checks.
-* `./nyxld dump /bin/ls`: Inspects ELF headers, program headers, and dynamic entries.
-* `./nyxld check ./a.out`: Checks whether `nyxld` can load the file (`exit 0` means yes).
+* `make` / `make check`: compiles nyxld and runs unit tests with AddressSanitizer/UBSan to catch memory bugs, integration tests comparing output against linux's normal loader, and readelf checks.
+* `./nyxld dump /bin/ls`: inspects ELF headers, program headers, and dynamic entries.
+* `./nyxld check ./a.out`: checks whether nyxld can load the file (exit 0 means yes).
 * `./nyxld run ./hello arg1 arg2`: Loads and runs a supported program, returning that program's exit code (or `1`, `2`, or `64` if `nyxld` itself fails before jumping).
 * Useful `run` flags:
-  * `-v, --verbose`: Prints memory mapping, stack, and jump details to `stderr`.
-  * `--copy`: Copies bytes into memory instead of `mmap`ping the file directly (avoids mid-run file changes and works on `noexec` mounts).
-  * `--base ADDR`: Forces a PIE to load at an exact address `ADDR`.
-  * `--relocate`: Applies `RELATIVE` / `RELR` address adjustments and `RELRO` protections for PIEs that expect the loader to relocate them (do **not** use on `glibc -static-pie`, which relocates itself and has `IRELATIVE` entries that M3 refuses).
+  * `-v, --verbose`: Prints memory mapping, stack, and jump details to stderr.
+  * `--copy`: Copies bytes into memory instead of mmap ping the file directly (avoids mid-run file changes and works on noexec mounts).
+  * `--base ADDR`: Forces a PIE to load at an exact address ADDR.
+  * `--relocate`: Applies `RELATIVE` / `RELR` address adjustments and `RELRO` protections for PIEs that expect the loader to relocate them (do not use on glibc -static-pie, which relocates itself and has `IRELATIVE` entries that M3 refuses).
   * `--`: Stops option parsing so a program whose name starts with `-` can still be run.
 
 ---
@@ -33,7 +33,7 @@ make
 ./nyxld check ./a.out                 # could nyxld load this? (exit 0 = yes)
 ```
 
-Needs a C11 compiler and an x86-64 Linux host (little-endian). No dependencies.
+Needs a C11 compiler and an x86-64 Linux host (little-endian). No dependencies :3
 
 ```
 $ gcc -static -no-pie -O2 -o hello hello.c
