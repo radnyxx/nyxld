@@ -1,33 +1,8 @@
-# nyxld
+# nyxld (shit's still in progress cause im an intp 3w4 haha --pls tell me this is a valid reason)
 
 Normally, when you run a program on Linux (like `./hello`), the **Linux kernel** reads the program file, sets up memory for it, builds its starting stack, and hands control to it. For dynamically linked programs, a helper library called `ld.so` also wires up shared libraries (`.so` files).
 
 **`nyxld`** is a mini replacement for that startup machinery, written in **C** in **user space** (as a normal program, not inside the kernel). You run `./nyxld run ./hello`, and `nyxld` itself reads `./hello`, carves out memory, sets up the fake starting environment, and jumps into `./hello` so it runs.
-
----
-
-### Basic Building Blocks (From Scratch)
-
-* **ELF (Executable and Linkable Format):** The standard file layout Linux uses for compiled programs (executables) and shared libraries (`.so`). **ELF64** is the 64-bit version.
-* **Segments (`PT_LOAD`):** Chunks of the file that must be placed into memory to run—such as code (executable), read-only constants, and read/write variables (including `.bss`, which starts out full of zeros without taking space on disk).
-* **Permissions (`r` / `w` / `x`):** Memory protection flags: **r**ead, **w**rite, e**x**ecute. Code needs `x` (and usually `r`), variables need `r` and `w`, and things meant to stay unchangeable get only `r`.
-* **`mmap`:** A Linux system call that maps a file (or a block of anonymous memory) into a process's address space.
-* **Process Stack & `argc` / `argv` / `envp` / `auxv`:** Before a program's `main()` function runs, its stack holds command-line arguments (`argc`/`argv`), environment variables (`envp`), and an **auxiliary vector (`auxv`)**—key-value hints from the loader like page size, entry point address, and random bytes for security.
-* **Entry Point & Assembly Stub:** Every program has a starting address (`e_entry`). Jumping to it from C is tricky because you must switch stacks, clear CPU flags, zero registers (`rdx = 0` so the program doesn't think there is a dynamic-linker cleanup function to call), and jump cleanly (`src/entry_x86_64.S`).
-
----
-
-### The Milestones (M1 to M5)
-
-The project is built step by step so each layer can be tested before adding complexity:
-
-| Milestone | What It Does | Status |
-| :--- | :--- | :--- |
-| **M1** | Reads and checks ELF64 headers/tables safely, and prints details like `readelf` (`nyxld dump`). | Done |
-| **M2** | Runs **static, fixed-address** programs (no external `.so` files, compiled for a fixed memory address): maps `PT_LOAD` segments, builds the stack, and jumps to the entry point. | Done |
-| **M3** | Adds **PIE (Position-Independent Executable)** support: picks a **load bias** (an offset added to addresses so the program can live anywhere in memory), handles `RELATIVE` and packed `RELR` relocations when `--relocate` is passed, and locks down **RELRO** (making certain pointer tables read-only after setup). | Done |
-| **M4** | **Dynamic linking** (loading `.so` shared libraries, following `DT_NEEDED`, looking up symbols via hash tables, filling `GLOB_DAT` / `JUMP_SLOT` entries, running init functions). | Next |
-| **M5** | **Trace mode**: logs every mapping, relocation, and symbol lookup as it happens. | Planned |
 
 ---
 
@@ -45,12 +20,6 @@ The project is built step by step so each layer can be tested before adding comp
   * `--`: Stops option parsing so a program whose name starts with `-` can still be run.
 
 ---
-
-### Why "User-Space" Has Limits
-
-Because `nyxld` is a normal process rather than `execve` inside the kernel, `nyxld` itself sits in the same address space alongside the program it launches. That means fixed addresses that collide with `nyxld` fail cleanly, heap growth (`brk`) starts from `nyxld`'s heap, `/proc/self/exe` points to `nyxld`, and some kernel-only startup details (like `rseq`) aren't set up identically.
-
-If you want to dive deeper into one piece—such as how `mmap` + `.bss` zeroing works, how `auxv` and the stack are laid out, or how `RELATIVE`/`RELR` relocations patch pointers—tell me which one to unpack next.
 
 ## Build and use
 
